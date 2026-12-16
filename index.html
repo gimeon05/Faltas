@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>Mis faltas</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:20px 16px 40px;background:#121212;color:#eee;font-family:system-ui,sans-serif}
+h1{font-size:24px;margin:0}
+h2{font-size:18px;margin:28px 0 8px}
+p,small{color:#aaa}
+.card{background:#1e2120;border-radius:14px;padding:14px;margin:10px 0}
+.fila{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.barra{height:8px;background:#383c3a;border-radius:4px;margin-top:10px;overflow:hidden}
+.barra div{height:100%}
+button,input[type=date]{font:inherit;min-height:48px;border-radius:10px;border:0;padding:0 14px}
+button{background:#5f986c;color:#0b0f0c;font-weight:600}
+.modos button{flex:1}
+.gris{background:#303432;color:#eee}
+.borrar{background:#3a2626;color:#ffb4b4}
+input[type=date]{width:100%;background:#303432;color:#fff;color-scheme:dark;margin:8px 0}
+label.hora{display:flex;align-items:center;gap:12px;min-height:46px}
+label.hora input{width:22px;height:22px}
+#guardar{width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Mis faltas</h1>
+<p id="total"></p>
+<div class="card">
+  <label for="fecha">Fecha</label>
+  <input type="date" id="fecha">
+  <div class="fila modos">
+    <button id="dia">Día completo</button>
+    <button id="sueltas" class="gris">Faltas sueltas</button>
+  </div>
+  <div id="horas" hidden></div>
+  <p id="aviso" role="status"></p>
+</div>
+<h2>Asignaturas</h2>
+<div id="lista"></div>
+<h2>Historial</h2>
+<div id="historial"></div>
+
+<script>
+// nombre, límite de horas, faltas que ya llevabas
+const A = {
+  sor:["Sistemas Operativos en Red",29,4],
+  ser:["Servicios en Red",27,5],
+  seg:["Seguridad Informática",18,2],
+  web:["Aplicaciones Web",17,3],
+  opt:["Optativa (Diseño Web)",14,1],
+  iti:["Itinerario Personal",13,2],
+  pro:["Proyecto Intermodular",10,0],
+  ing:["Inglés Profesional",9,1]
+};
+const HORAS = ["08:00","09:00","10:00","11:30","12:30","13:30"];
+// 1 = lunes ... 5 = viernes
+const HORARIO = {
+  1:["ser","ser","web","web","iti","seg"],
+  2:["ser","ser","sor","sor","iti","seg"],
+  3:["web","ing","iti","seg","opt","opt"],
+  4:["pro","pro","ser","ser","sor","sor"],
+  5:["web","opt","seg","sor","sor","ing"]
+};
+const $ = id => document.getElementById(id);
+let F = {}; // fecha -> horas faltadas (0 a 5)
+try { F = JSON.parse(localStorage.getItem("misfaltas")) || {}; } catch(e) {}
+
+const clases = f => HORARIO[new Date(f + "T12:00").getDay()];
+const bonita = f => f.split("-").reverse().join("/");
+const aviso = t => $("aviso").textContent = t;
+
+function usadas(k){
+  let n = A[k][2];
+  for(const f in F) n += F[f].filter(i => clases(f)[i] === k).length;
+  return n;
+}
+function poner(f, horas){
+  if(horas.length) F[f] = horas; else delete F[f];
+  let ok = true;
+  try { localStorage.setItem("misfaltas", JSON.stringify(F)); } catch(e) { ok = false; }
+  $("horas").hidden = true;
+  pintar();
+  const mal = Object.keys(A).filter(k => usadas(k) > A[k][1]).map(k => A[k][0]);
+  aviso(!ok ? "El navegador no deja guardar los datos." :
+    mal.length ? "Superas el límite en: " + mal.join(", ") :
+    bonita(f) + ": " + horas.length + " h de falta");
+}
+function fechaValida(){
+  const f = $("fecha").value;
+  if(!f){ aviso("Elige una fecha."); return null; }
+  if(!clases(f)){ aviso("Ese día es fin de semana."); return null; }
+  return f;
+}
+$("dia").onclick = () => {
+  const f = fechaValida();
+  if(f) poner(f, [0,1,2,3,4,5]);
+};
+$("sueltas").onclick = () => {
+  const f = fechaValida();
+  if(!f) return;
+  aviso("");
+  $("horas").innerHTML = clases(f).map((k,i) =>
+    `<label class="hora"><input type="checkbox" value="${i}" ${(F[f]||[]).includes(i) ? "checked" : ""}>
+     ${HORAS[i]} · ${A[k][0]}</label>`).join("") +
+    '<button id="guardar">Guardar faltas</button>';
+  $("horas").hidden = false;
+  $("guardar").onclick = () =>
+    poner(f, [...document.querySelectorAll("#horas input:checked")].map(x => +x.value));
+};
+$("fecha").onchange = () => { $("horas").hidden = true; aviso(""); };
+
+function borrar(f){
+  if(confirm("¿Borrar las faltas del " + bonita(f) + "?")) poner(f, []);
+}
+function pintar(){
+  let total = 0;
+  $("lista").innerHTML = Object.keys(A).map(k => {
+    const [n,max] = A[k], u = usadas(k), q = max - u;
+    total += u;
+    const c = q <= 2 ? "#ff6b6b" : q <= 5 ? "#f0b35a" : "#74c082";
+    return `<div class="card"><div class="fila"><b>${n}</b><small>${u} de ${max}</small></div>
+      <span style="color:${c}">${q < 0 ? "Te has pasado " + (-q) : "Te quedan " + q} h</span>
+      <div class="barra"><div style="width:${Math.min(100,u/max*100)}%;background:${c}"></div></div></div>`;
+  }).join("");
+  $("total").textContent = "Llevas " + total + " horas de faltas";
+  $("historial").innerHTML = Object.keys(F).sort().reverse().map(f =>
+    `<div class="card fila"><div>${bonita(f)}<br><small>${F[f].length === 6 ? "Día completo" :
+      F[f].map(i => A[clases(f)[i]][0]).join(", ")}</small></div>
+      <button class="borrar" onclick="borrar('${f}')">Borrar</button></div>`).join("") ||
+    "<p>Aún no has añadido ninguna.</p>";
+}
+$("fecha").value = new Date().toLocaleDateString("sv");
+pintar();
+</script>
+</body>
+</html>
